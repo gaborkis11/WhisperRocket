@@ -1,6 +1,24 @@
 {
   "versions": [
     {
+      "version": "1.2.11",
+      "date": "2026-12-03",
+      "notes": {
+        "en": [
+          "The first AI cleanup of the morning no longer times out: when the Claude Code CLI is installed through mise with automatic updates (Omarchy does this), the mise launcher downloaded the new CLI release (about 420 MB) before every first call after a few hours, and a phone dictation ran out of time waiting for it and came back as the plain transcript",
+          "WhisperRocket now asks mise for the installed CLI and runs it directly; the CLI still updates itself whenever you use it yourself",
+          "A spoken emoji no longer costs the cleanup: \"crying laughing face\" turning into 😂, or \"three of them\" into 😂😂😂, made the words look lost to the check that compares the cleanup with what you said, so short messages ending in an emoji came back as the plain transcript",
+          "Source installs: start.sh keeps the app log across starts (/tmp/whisper_stdout.log) and retries a start that fails within 15 seconds, such as one at login before the desktop is ready"
+        ],
+        "hu": [
+          "A reggeli első AI-javítás már nem fut ki az időből: ha a Claude Code CLI mise-on át, automatikus frissítéssel van telepítve (az Omarchy így teszi), a mise indítója néhány óra után minden első hívás előtt letöltötte az új CLI-verziót (kb. 420 MB), a telefonos diktálás kifutott az időből, és a nyers szöveg jött vissza",
+          "A WhisperRocket most a mise-tól kérdezi meg a telepített CLI helyét, és közvetlenül azt indítja; a CLI továbbra is frissül, amikor te magad használod",
+          "A kimondott emoji már nem viszi el a javítást: a \"sírva nevető fej\" → 😂 vagy a \"három darab\" → 😂😂😂 miatt a javítást a kimondott szöveggel összevető ellenőrzés elveszett szavakat látott, és az emojival végződő rövid üzenetek nyersen jöttek vissza",
+          "Forrásból telepítve: a start.sh megtartja az app naplóját az indítások között (/tmp/whisper_stdout.log), és újrapróbálja az olyan indítást, amely 15 másodpercen belül elhasal, például bejelentkezéskor, amíg az asztal még nem áll készen"
+        ]
+      }
+    },
+    {
       "version": "1.2.10",
       "date": "2026-11-24",
       "notes": {

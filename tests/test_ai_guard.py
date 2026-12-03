@@ -151,6 +151,43 @@ r = ai_guard.check("tizenhét harmincig kétszer negyvenöt nullától tizenkett
 check("compose mode does not get the exemption",
       not r.ok and any(f.startswith("rewritten") for f in r.failures), str(r.failures))
 
+# --- spoken emoji names turned into emoji (2026-12-03) ---------------------------
+# Two faithful phone cleanups were rejected as rewritten: the emoji name's words
+# disappear by design (prompt rule 6), and so does its count.
+r = verdict("akkor erre rábólintasz sírva nevető fej",
+            "Akkor erre rábólintasz? 😂")
+check("a spoken emoji name turned into the emoji is not a rewrite", r.ok, str(r.failures))
+r = verdict("holnap ha végeztünk a munkával elmegyünk sétálni jó sírva nevető fej három darab legalább",
+            "Holnap, ha végeztünk a munkával, elmegyünk sétálni, jó? 😂😂😂")
+check("an emoji with its spoken count is not a rewrite", r.ok, str(r.failures))
+for raw, out in (("holnap jövök sírva nevető fej három darab", "Holnap jövök 😂😂😂"),
+                 ("jó sírva nevető fej", "Jó? 😂"),
+                 ("sírva nevető fej három darab", "😂😂😂"),
+                 ("rendben van kacsintós fej", "Rendben van 😉"),
+                 ("nagyon jó lett felfelé hüvelykujj", "Nagyon jó lett 👍"),
+                 ("köszönöm szépen piros szív szívecske", "Köszönöm szépen ❤️"),
+                 ("akkor este puszis fej", "Akkor este 😘"),
+                 ("holnap tizenhét harminckor találkozunk mosolygós fej",
+                  "Holnap 17:30-kor találkozunk 🙂"),
+                 ("találkozunk tizenhét harminckor smiley", "Találkozunk 17:30-kor 🙂")):
+    r = verdict(raw, out)
+    check(f"a short message ending in an emoji passes: {out!r}", r.ok, str(r.failures))
+r = verdict("sírva nevető fej", "Haha, ez nagyon vicces volt! 😂")
+check("an emoji does not excuse an invented sentence",
+      not r.ok and any(f.startswith("invented") for f in r.failures), str(r.failures))
+r = verdict("nevető arccal mondta hogy holnap érkezik a csomag",
+            "Holnap érkezik a csomag.")
+check("without an emoji in the output a dropped 'nevető' still counts as lost",
+      not r.ok and any(f.startswith("rewritten") for f in r.failures), str(r.failures))
+r = verdict("holnap reggel megbeszéljük a szerződést sírva nevető fej",
+            "Holnap 😂")
+check("an emoji does not excuse dropping the rest of the message",
+      not r.ok and any(f.startswith("rewritten") for f in r.failures), str(r.failures))
+r = ai_guard.check("ezt a mondatot sírva nevető fej holnapra megírjuk",
+                   "😂", "compose")
+check("compose mode does not get the emoji exemption",
+      not r.ok and any(f.startswith("rewritten") for f in r.failures), str(r.failures))
+
 # --- packaging -------------------------------------------------------------------
 check("echoed transcript tags are stripped",
       ai_guard.strip_wrapper("<TRANSCRIPT>\nSzia! Jövök.\n</TRANSCRIPT>") == "Szia! Jövök.")

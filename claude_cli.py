@@ -75,11 +75,50 @@ class AuthStatus:
         return self.installed and self.logged_in
 
 
+# How long `mise which` may take before the shim is used as it is. It answers
+# in about 7 ms (measured 2026-12-03); anything slower means mise is doing more
+# than looking a path up, and falling back to the shim is no worse than before.
+_MISE_WHICH_TIMEOUT = 3
+
+
+def _past_mise_shim(path: str) -> str:
+    """
+    The real claude binary behind a mise shim, or path unchanged.
+
+    Why (2026-12-03): Omarchy installs claude through mise with
+    auto_update = "4h", and the shim downloads and installs a new release
+    (about 420 MB) BEFORE it runs the command. The first cleanup of the morning
+    sat in that download instead: four phone dictations timed out (11-20,
+    12-01, 12-02, 12-03), each within seconds of a new version's install
+    directory appearing, while every other call took 2.5-4.2 s. `mise which`
+    bypasses the shim and resolves to installs/claude/latest/claude, which
+    follows each update. The CLI still updates itself whenever the user runs
+    claude directly; only the dictation path stops waiting for it.
+    """
+    mise = os.path.realpath(path)
+    if os.path.basename(mise) != "mise":
+        return path
+    try:
+        completed = subprocess.run(
+            [mise, "which", "claude"],
+            capture_output=True, text=True, timeout=_MISE_WHICH_TIMEOUT,
+            stdin=subprocess.DEVNULL, cwd=str(Path.home()),
+            env=subprocess_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return path
+    real = (completed.stdout or "").strip()
+    if (completed.returncode == 0 and real and os.path.isfile(real)
+            and os.access(real, os.X_OK)):
+        return real
+    return path
+
+
 def find_binary() -> Optional[str]:
     """Absolute path to the claude CLI, or None if it is not installed"""
     found = shutil.which("claude")
     if found:
-        return found
+        return _past_mise_shim(found)
 
     for candidate in _CANDIDATE_PATHS:
         path = Path(candidate).expanduser()

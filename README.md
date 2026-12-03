@@ -924,6 +924,31 @@ The uninstaller offers three options:
 
 ## Changelog
 
+### v1.2.11
+
+**The first cleanup of the morning keeps its AI cleanup, and so does a spoken emoji.**
+
+- **The first call after a few hours waited for a CLI download.** When the Claude Code
+  CLI is installed through mise with automatic updates (Omarchy installs it that way),
+  `claude` on the PATH is a mise shim that downloads and installs a new release (about
+  420 MB) *before* it runs the command. The first cleanup after a few hours sat in that
+  download, and a phone dictation ran out of its response frame and went out as the
+  plain transcript. Every other call took 3-4 seconds. WhisperRocket now asks
+  `mise which claude` for the installed binary and runs that directly, falling back to
+  the shim if mise does not answer. The CLI still updates itself whenever you run it
+  yourself.
+- **A spoken emoji made the cleanup look like a rewrite.** "Sírva nevető fej" becomes 😂
+  and the words disappear, as they should, but the output guard counted them as lost.
+  A short message ending in an emoji came back as the plain transcript. With an emoji in
+  the output, the spoken emoji names and their count ("három darab" → 😂😂😂) are no
+  longer counted against the cleanup. Without an emoji they still are.
+- **`start.sh` keeps the log and retries a failed start.** It appends to
+  `/tmp/whisper_stdout.log` instead of overwriting it. A start that fails within 15
+  seconds, such as one at login before the desktop is ready, is tried again, up to 4
+  times.
+
+- Existing `install.sh` installs: run `git pull` and restart the app.
+
 ### v1.2.10
 
 **Dictation with times and numbers keeps its AI cleanup.**

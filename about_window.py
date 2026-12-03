@@ -17,7 +17,7 @@ import config_paths
 
 
 # Verzió
-APP_VERSION = "1.2.10"
+APP_VERSION = "1.2.11"
 
 
 def _get_ui_language():

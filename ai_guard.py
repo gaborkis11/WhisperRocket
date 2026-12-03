@@ -141,6 +141,28 @@ _UNAMBIGUOUS_ENDINGS: Sequence[str] = (
     "tol", "kor", "szor", "szer", "adik", "edik", "odik",
 )
 
+# A spoken emoji name becomes the emoji and its words disappear (rule 6 of the
+# transcript prompt: "sírva nevető fej" -> 😂), so the retention check counted
+# them as lost. Measured 2026-12-03: two faithful phone cleanups were thrown
+# away, a 7-word message at 0.33 and "sírva nevető fej, három darab" -> 😂😂😂
+# at 0.58, and every missing stem was an emoji name or its count.
+#
+# The words of every name the prompt maps (accent-stripped), plus "darab", the
+# count that goes with them. They are only excused when the output carries an
+# emoji, so dropping "nevető" from a sentence without one is still caught. The
+# length ratio leaves them out too: "jó, sírva nevető fej" -> "Jó? 😂" is one
+# word out of four, and a short message ending in an emoji is the usual case.
+_SPOKEN_EMOJI_WORDS = frozenset({
+    "mosolygo", "mosolygos", "smiley", "emoji", "sirva", "siros", "neveto",
+    "nevetos", "kacsintos", "kacsinto", "szomoru", "sziv", "szivecske",
+    "piros", "puszi", "puszis", "huvelykujj", "like", "felfele", "fej",
+    "darab",
+})
+# The same as content_words() stems, which also catches inflected forms
+_SPOKEN_EMOJI_STEMS = frozenset(w[:5] for w in _SPOKEN_EMOJI_WORDS if len(w) >= 5)
+# Pictographs, symbols and dingbats - where every emoji the prompt names lives
+_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
 # No real number word comes near this; it bounds the recursion below
 _MAX_NUMBER_WORD = 40
 
@@ -355,6 +377,18 @@ def check(raw_text: str, model_text: str, mode: str = "transcript",
 
     raw_words = _words(normalize(raw_text))
     out_words = _words(normalize(text))
+    has_emoji = bool(_EMOJI.search(text))
+    has_digit = bool(re.search(r"\d", text))
+    # Number words leave the ratio only when they became emoji repetitions: a
+    # time next to an emoji turns into digits, which _words() still counts
+    # ("17:30-kor" is three), so dropping its number words as well made
+    # "holnap tizenhét harminckor ... smiley" -> "Holnap 17:30-kor ... 🙂"
+    # too_long (review, 2026-12-03).
+    if mode == "transcript" and has_emoji:
+        raw_words = [w for w in raw_words
+                     if not (w in _SPOKEN_EMOJI_WORDS
+                             or (len(w) >= 5 and w[:5] in _SPOKEN_EMOJI_STEMS)
+                             or (not has_digit and is_number_word(w)))]
     if raw_words:
         ratio = len(out_words) / len(raw_words)
         if ratio < limits["min_ratio"]:
@@ -387,9 +421,14 @@ def check(raw_text: str, model_text: str, mode: str = "transcript",
     # word still counts, so deleting "tizenhét" outright is still caught.
     # Transcript mode only: compose mode reformulates anyway, and its low
     # floor is there to catch a refusal, which must not get easier to pass.
+    # The same goes for a spoken emoji name next to an emoji in the output, and
+    # for its count ("három darab" -> three emoji), which is a number word
+    # turned into repetition instead of digits.
     counted = raw_content
-    if mode == "transcript" and re.search(r"\d", text):
-        counted = raw_content - number_word_stems(raw_text)
+    if mode == "transcript" and (has_emoji or has_digit):
+        counted = counted - number_word_stems(raw_text)
+    if mode == "transcript" and has_emoji:
+        counted = counted - _SPOKEN_EMOJI_STEMS
     if limits["min_retention"] > 0 and counted:
         kept = counted & out_content
         retention = len(kept) / len(counted)
