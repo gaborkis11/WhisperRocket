@@ -143,6 +143,7 @@ import dictionary_manager
 import transcript_filter
 import popup_phases
 import warm_model
+import microphone
 from functools import partial
 
 # Konfiguráció (bundled app-ban user könyvtárba mentjük)
@@ -406,10 +407,9 @@ whisper_model = warm_model.WarmModel(lambda: build_model(),
 hotwords_provider = None  # dictionary_manager.HotwordsProvider, set in build_model()
 recording = False
 audio_data = []
-stream = None
+mic = None  # microphone.Microphone, created in main()
 tray_icon = None
 hotkey_pressed = {}
-actual_sample_rate = config.get("sample_rate", 16000)  # Tényleges sample rate
 keyboard_listener = None  # pynput keyboard listener
 
 # Popup ablak változók
@@ -510,7 +510,7 @@ def update_icon(color, title):
 @Slot()
 def quit_app():
     """Alkalmazás leállítása"""
-    global stream, qt_app, keyboard_listener
+    global mic, qt_app, keyboard_listener
     print("[INFO] Exiting...")
 
     # Close the network port before anything else, so quitting never leaves a
@@ -528,10 +528,9 @@ def quit_app():
         pass
 
     # Stop audio stream
-    if stream:
+    if mic:
         try:
-            stream.stop()
-            stream.close()
+            mic.close()
         except:
             pass
 
@@ -961,11 +960,11 @@ def process_audio(audio_copy):
     try:
         # Audio concatenation
         audio_array = np.concatenate(audio_copy, axis=0)
-        print(f"[INFO] Audio length: {len(audio_array)/actual_sample_rate:.2f}s")
+        print(f"[INFO] Audio length: {len(audio_array)/mic.sample_rate:.2f}s")
 
         # Temp file (Whisper auto-resamples)
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-        sf.write(temp_file.name, audio_array, actual_sample_rate)
+        sf.write(temp_file.name, audio_array, mic.sample_rate)
 
         # Whisper transcribe
         print("[INFO] Whisper processing...")
@@ -1391,6 +1390,14 @@ def hide_popup():
 def start_recording():
     global recording, audio_data
     if not recording:
+        # The app also runs without a microphone (see microphone.py): say so,
+        # instead of showing a recording that captures nothing
+        if not mic.ready:
+            print("[WARN] Hotkey pressed, but there is no microphone yet")
+            if tray_icon_updater:
+                tray_icon_updater.notify_requested.emit(
+                    "WhisperRocket", t("mic_not_ready", ui_lang), "warning")
+            return
         recording = True
         audio_data = []
         # Queue ürítése
@@ -1541,7 +1548,7 @@ def on_release(key):
 
 # Fő program
 def main():
-    global stream, tray_icon, qt_app, popup_window, tray_icon_updater, history_menu, config, ui_lang
+    global mic, tray_icon, qt_app, popup_window, tray_icon_updater, history_menu, config, ui_lang
 
     # PyQt6 inicializálás (először kell lennie)
     qt_app = QApplication(sys.argv)
@@ -1620,23 +1627,10 @@ def main():
         )
         print("[INFO] X11 detected - using Qt popup")
 
-    # Audio stream (rendszer alapértelmezett mikrofon)
-    global actual_sample_rate
-    try:
-        # Lekérdezzük az alapértelmezett input device sample rate-jét
-        default_input = sd.query_devices(kind='input')
-        actual_sample_rate = int(default_input['default_samplerate'])
-        print(f"[INFO] Microphone sample rate: {actual_sample_rate} Hz")
-    except:
-        actual_sample_rate = 48000  # Biztonságos alapértelmezett
-
-    stream = sd.InputStream(
-        samplerate=actual_sample_rate,
-        channels=1,
-        callback=audio_callback,
-        dtype=np.float32
-    )
-    stream.start()
+    # Audio stream (rendszer alapértelmezett mikrofon). A missing microphone
+    # does not stop the start - see microphone.py.
+    mic = microphone.Microphone(sd, audio_callback, np.float32)
+    mic.start()
 
     # Audio rendszer "felébresztése" - csendes warmup (platform-specifikus)
     if hasattr(platform_handler, 'warmup_audio'):

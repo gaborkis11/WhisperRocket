@@ -761,6 +761,7 @@ WhisperRocket/
 ├── sentence_splitter.py  # Two-comma rule: cuts long sentences at commas grammar does not own
 ├── transcript_filter.py  # Drops silence hallucinations and decoder loops before anything pastes them
 ├── claude_cli.py         # Claude Code CLI wrapper (install, sign-in status)
+├── microphone.py         # Microphone stream, opened as soon as a microphone exists
 ├── dictionary_manager.py # Personal vocabulary for misheard proper nouns
 ├── translations.py       # Multi-language UI support (EN/HU)
 ├── config_paths.py       # Config file location (dev vs bundled)
@@ -842,9 +843,9 @@ venv/bin/python system_check.py    # or: python3 system_check.py
 ```
 
 The app's runtime log is at `/tmp/whisper_stdout.log`. `start.sh` appends to it, with a
-`=== <time> start attempt n/4` line before each start and the exit code after it. If the
-app fails within 15 seconds of starting (e.g. at login, before the desktop is ready),
-`start.sh` tries again 4 seconds later, up to 4 times; a normal Quit is never retried.
+`=== <time> start attempt n` line before each start and the exit code after it. If the
+app fails within a minute of starting (e.g. at login, before the desktop is ready),
+`start.sh` tries again every 5 seconds for half an hour; a normal Quit is never retried.
 
 </details>
 
@@ -856,6 +857,8 @@ app fails within 15 seconds of starting (e.g. at login, before the desktop is re
 ### No audio input
 - Check your microphone permissions
 - Verify the correct input device in system settings
+- The app starts without a microphone too (phone dictation does not need one) and picks it
+  up within seconds of it being connected; until then the hotkey shows a notice
 
 ### Slow transcription
 - Ensure CUDA is properly installed (NVIDIA only)
