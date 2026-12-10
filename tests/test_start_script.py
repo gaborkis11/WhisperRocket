@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-start.sh brings the app up even if the first starts fail, and lets it be closed.
+start.sh brings the app up even if the first starts fail, brings it back after a
+crash, and lets it be closed.
 
 Runs the real start.sh in a temporary folder with a stand-in app under another
 name, so a running WhisperRocket neither disturbs this test nor is disturbed by
@@ -51,7 +52,7 @@ def wait_for(condition, seconds=15.0):
 
 
 # The plan file holds one action per start: exit:<code>, run, or
-# crash:<seconds>:<code>. "run" lives until a "quit" or "restart" file shows up.
+# crash:<seconds>:<signal>. "run" lives until a "quit" or "restart" file shows up.
 APP = '''
 import os, sys, time
 from pathlib import Path
@@ -64,7 +65,7 @@ if action[0] == "exit":
     sys.exit(int(action[1]))
 if action[0] == "crash":
     time.sleep(float(action[1]))
-    sys.exit(int(action[2]))
+    os.kill(os.getpid(), int(action[2]))
 Path("pid").write_text(str(os.getpid()))
 while True:
     if os.path.exists("quit"):
@@ -79,7 +80,7 @@ app_number = 0
 
 
 class Sandbox:
-    def __init__(self, plan, retry_for=1800, window=60, delay=1):
+    def __init__(self, plan, delay=1, slow=60, fast_for=300):
         global app_number
         app_number += 1
         self.dir = Path(tempfile.mkdtemp(prefix="whisperrocket-start-"))
@@ -87,8 +88,8 @@ class Sandbox:
         self.log = self.dir / "log"
         script = (REPO_ROOT / "start.sh").read_text()
         script = script.replace("whisper_gui", self.app)
-        for name, value in (("LOG", self.log), ("START_RETRY_FOR", retry_for),
-                            ("STARTUP_WINDOW", window), ("RETRY_DELAY", delay)):
+        for name, value in (("LOG", self.log), ("RETRY_DELAY", delay),
+                            ("SLOW_DELAY", slow), ("FAST_RETRY_FOR", fast_for)):
             script, count = re.subn(rf"(?m)^{name}=.*$", f"{name}={value}", script)
             assert count == 1, f"start.sh has no single {name}= line"
         (self.dir / "start.sh").write_text(script)
@@ -169,11 +170,46 @@ time.sleep(1.5)
 check("the app is not started again", box.runs() == 1)
 box.close()
 
-print("A crash after the startup window")
-box = Sandbox("crash:2.5:1 run", window=2)
+print("A crash after a long run")
+# A run counts as long after 2 s here, 5 minutes in the real script
+box = Sandbox(f"crash:2.5:{signal.SIGSEGV.value} crash:2.5:{signal.SIGABRT.value} run",
+              fast_for=2, slow=60)
 box.start()
-check("is not retried", wait_for(lambda: "exit code 1" in box.log_text())
-      and wait_for(lambda: not box.loop_running()) and box.runs() == 1)
+check("segfault, then abort: the app comes back both times",
+      wait_for(box.is_up, 30) and box.runs() == 3, box.log_text())
+check("the exit codes are in the log",
+      "exit code 139" in box.log_text() and "exit code 134" in box.log_text())
+check("each long run starts a new series of attempts",
+      box.log_text().count("start attempt 1") == 3)
+(box.dir / "quit").touch()
+check("Quit still ends it", wait_for(lambda: not box.loop_running()))
+time.sleep(1.5)
+check("and it stays closed", box.runs() == 3 and not box.app_pids())
+box.close()
+
+print("The first crash after a run shorter than that")
+box = Sandbox(f"crash:3:{signal.SIGSEGV.value} run", fast_for=5, slow=60)
+box.start()
+check("is followed by the short delay", wait_for(box.is_up, 15), box.log_text())
+box.close()
+
+print("A crash loop slows down")
+box = Sandbox("exit:1", fast_for=3, slow=30)
+box.start()
+wait_for(lambda: box.runs() >= 4)
+time.sleep(4)
+runs = box.runs()
+time.sleep(4)
+check("quick retries stop after FAST_RETRY_FOR", box.runs() == runs, str(box.runs()))
+check("but it has not given up", box.loop_running())
+subprocess.run(["pkill", "-f", f"bash {box.dir}/start.sh"])
+box.close()
+
+print("It keeps trying at the slow pace")
+box = Sandbox("exit:1 " * 5 + "run", fast_for=1, slow=2)
+box.start()
+check("and comes up in the end", wait_for(box.is_up, 30) and box.runs() == 6,
+      box.log_text())
 box.close()
 
 print("A second start.sh between two attempts")
@@ -187,19 +223,11 @@ check("only one app comes up", box.is_up() and box.runs() == 2,
       box.log_text())
 box.close()
 
-print("An app that never starts")
-box = Sandbox("exit:1", retry_for=3)
-box.start()
-check("is given up after START_RETRY_FOR",
-      wait_for(lambda: "giving up" in box.log_text()) and not box.loop_running(),
-      box.log_text())
-box.close()
-
 print("Uninstalled between two attempts")
 box = Sandbox("exit:1", delay=2)
 box.start()
 wait_for(lambda: "exit code 1" in box.log_text())
-(box.dir / f"{box.app}.py").unlink()
+shutil.rmtree(box.dir / "venv")  # what uninstall.sh does
 check("the loop ends", wait_for(lambda: not box.loop_running()) and box.runs() == 1,
       box.log_text())
 box.close()

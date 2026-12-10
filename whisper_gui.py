@@ -538,9 +538,12 @@ def quit_app():
     if qt_app:
         qt_app.quit()
 
-    # Force exit if qt_app.quit() doesn't work
-    import sys
-    sys.exit(0)
+    # os._exit, not sys.exit: start.sh starts the app again after every exit
+    # code but 0, and tearing down Qt on the way out of Python can crash
+    # (2026-12-08: Quit ended in SIGABRT, exit code 134, inside PySide's
+    # cleanup) - the app would come back right after Quit.
+    sys.stdout.flush()
+    os._exit(0)
 
 @Slot()
 def open_settings():

@@ -16,18 +16,21 @@ export LD_LIBRARY_PATH=`python -c 'import nvidia.cudnn; print(nvidia.cudnn.__pat
 
 LOG=/tmp/whisper_stdout.log
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/whisperrocket-start.lock"
-# Why (2026-12-10): the app has to come up by itself after a reboot, with nobody
-# at the machine. At login something may not be ready yet (display, sound
-# server, GPU), so a start that fails is tried again for START_RETRY_FOR
-# seconds. The first version (2026-12-01, 4 attempts in 14 s) gave up before
-# the USB microphone appeared, 28 s after login; the app itself no longer needs
-# the microphone to start (microphone.py), this loop covers everything else.
-# A crash after STARTUP_WINDOW seconds of running is not a failed start, and
-# neither a clean exit (tray Quit, code 0) nor a SIGTERM (143, uninstall.sh)
-# is ever retried, so the app can still be closed.
-START_RETRY_FOR=1800
-STARTUP_WINDOW=60
+# Why (2026-12-10): the app has to be there after a reboot and after a crash,
+# with nobody at the machine. At login something may not be ready yet (display,
+# sound server, GPU), and the first version of this loop (2026-12-01, 4 attempts
+# in 14 s, nothing after a longer run) gave up before the USB microphone
+# appeared, 28 s after login. So every unexpected exit is followed by a new
+# start, whenever it happens. Only a clean exit (tray Quit, code 0) and a
+# SIGTERM (143: uninstall.sh, the end of the session) stop the app for good.
+#
+# The delay is short at first and SLOW_DELAY once the app has been failing for
+# FAST_RETRY_FOR seconds, so an app that cannot work does not keep the machine
+# busy, and still comes back within a minute when the cause is gone. A run of
+# that length ends the series: the next crash gets the short delay again.
 RETRY_DELAY=5
+SLOW_DELAY=60
+FAST_RETRY_FOR=300
 
 # Seconds since boot: the wall clock may jump at login, when NTP sets it
 uptime_s() { local up; read -r up _ < /proc/uptime; echo "${up%%.*}"; }
@@ -49,10 +52,11 @@ uptime_s() { local up; read -r up _ < /proc/uptime; echo "${up%%.*}"; }
         echo "=== $(date '+%F %T') another start.sh is already starting the app"
         exit 0
     fi
-    give_up_at=$(( $(uptime_s) + START_RETRY_FOR ))
+    failing_since=$(uptime_s)
     attempt=0
-    # The file is gone once the app has been uninstalled between two attempts
-    while [ -f whisper_gui.py ]; do
+    # uninstall.sh removes the venv and leaves this folder: without the check an
+    # uninstall between two attempts would leave this loop running for good
+    while [ -d venv ]; do
         attempt=$(( attempt + 1 ))
         echo "=== $(date '+%F %T') start attempt $attempt"
         started=$(uptime_s)
@@ -61,12 +65,13 @@ uptime_s() { local up; read -r up _ < /proc/uptime; echo "${up%%.*}"; }
         now=$(uptime_s)
         echo "=== $(date '+%F %T') exit code $rc after $(( now - started ))s"
         [ "$rc" -eq 0 ] || [ "$rc" -eq 143 ] && break
-        [ $(( now - started )) -ge "$STARTUP_WINDOW" ] && break
-        if [ "$now" -ge "$give_up_at" ]; then
-            echo "=== $(date '+%F %T') giving up after $attempt attempts"
-            break
+        if [ $(( now - started )) -ge "$FAST_RETRY_FOR" ]; then
+            failing_since=$now
+            attempt=0
         fi
-        sleep "$RETRY_DELAY" 9>&-
+        delay=$RETRY_DELAY
+        [ $(( now - failing_since )) -ge "$FAST_RETRY_FOR" ] && delay=$SLOW_DELAY
+        sleep "$delay" 9>&-
     done
 ) < /dev/null >> "$LOG" 2>&1 &
 echo "Whisper Speech-to-Text elindítva háttérben!"

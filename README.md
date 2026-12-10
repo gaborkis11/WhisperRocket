@@ -844,8 +844,9 @@ venv/bin/python system_check.py    # or: python3 system_check.py
 
 The app's runtime log is at `/tmp/whisper_stdout.log`. `start.sh` appends to it, with a
 `=== <time> start attempt n` line before each start and the exit code after it. If the
-app fails within a minute of starting (e.g. at login, before the desktop is ready),
-`start.sh` tries again every 5 seconds for half an hour; a normal Quit is never retried.
+app fails to start (e.g. at login, before the desktop is ready) or crashes later,
+`start.sh` starts it again after 5 seconds, and once a minute if it has kept failing for
+5 minutes. A normal Quit stops it for good.
 
 </details>
 
